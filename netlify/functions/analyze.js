@@ -18,7 +18,7 @@ const skills = [
   ['ServiceNow'], ['DNS'], ['DHCP'], ['CompTIA A+', 'A+'],
   ['SQL'], ['Excel', 'إكسل'], ['Power BI', 'باور بي آي'],
   ['Power Query'], ['DAX'], ['Python', 'بايثون'], ['Tableau'],
-  ['Data cleaning', 'تنظيف البيانات'], ['Data analysis', 'تحليل البيانات'],
+  ['Data cleaning', 'تنظيف البيانات'], ['Data analysis', 'Data Analyst', 'تحليل البيانات', 'محلل بيانات', 'محللة بيانات'],
   ['Reporting', 'التقارير', 'تقارير', 'إعداد التقارير'],
   ['Dashboard', 'Dashboards', 'لوحات مؤشرات', 'لوحات المعلومات'],
   ['JavaScript'], ['TypeScript'], ['HTML'], ['CSS'], ['React'], ['Node.js'], ['Git'],
@@ -96,7 +96,14 @@ function matchRequirements(cv, job, language) {
   const yearsRequired = Math.max(0, ...durations(requiredClauses.join('\n')));
   if (yearsRequired > 0) {
     const yearsShown = Math.max(0, ...durations(cvClauses.join('\n')));
-    criteria.push({ id: 'experience', earned: yearsShown, required: yearsRequired, weight: 25 });
+    const relevantClauses = requirements.length
+      ? cvClauses.filter(clause => {
+        const text = padded(clause);
+        return requirements.some(skill => skill.terms.some(term => text.includes(term)));
+      })
+      : cvClauses;
+    const relevantYears = Math.max(0, ...durations(relevantClauses.join('\n')));
+    criteria.push({ id: 'experience', earned: relevantYears, stated: yearsShown, required: yearsRequired, weight: 25 });
   }
 
   const degreeClauses = requiredClauses.filter(clause => recognizedDegrees(padded(clause)).length);
