@@ -646,12 +646,14 @@ const jobsConsent = document.getElementById('jobs-consent');
 const jobsLocation = document.getElementById('job-location');
 let jobsRequest = null;
 let detectedJob = null;
+let jobsInputTimer = null;
 
 function resumeInput(lang = getLang()) {
   return document.getElementById(lang === 'en' ? 'cv-input-en' : 'cv-input');
 }
 
 function clearJobLinks() {
+  clearTimeout(jobsInputTimer);
   jobsRequest?.abort();
   jobsRequest = null;
   detectedJob = null;
@@ -759,9 +761,9 @@ async function findMatchingJobs() {
 }
 
 for (const id of ['cv-input', 'cv-input-en']) {
-  document.getElementById(id).addEventListener('input', event => {
+  document.getElementById(id).addEventListener('input', () => {
     clearJobLinks();
-    if (event.inputType === 'insertFromPaste') maybeFindMatchingJobs();
+    jobsInputTimer = setTimeout(maybeFindMatchingJobs, 650);
   });
 }
 jobsConsent.addEventListener('change', () => {
