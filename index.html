@@ -375,8 +375,8 @@
     <div class="section-head">
       <h2 data-lang="ar">جرّب التحليل الآن</h2>
       <h2 data-lang="en">Try the analysis now</h2>
-      <p data-lang="ar">الصق نص سيرتك الذاتية ووصف الوظيفة، وشوف تحليل حقيقي فوري مدعوم بالذكاء الاصطناعي.</p>
-      <p data-lang="en">Paste your résumé text and the job description to see a live, AI-powered analysis.</p>
+      <p data-lang="ar">الصق نص السيرة ووصف الوظيفة. عند الضغط على التحليل، يُرسل النص إلى Groq لمعالجته. احذف بيانات التواصل قبل الإرسال.</p>
+      <p data-lang="en">Paste your résumé and the job description. Analyze sends the text to Groq for processing. Remove contact details before submitting.</p>
     </div>
     <div class="demo-block">
       <div class="demo-inputs">
@@ -414,8 +414,8 @@
           </select>
           <label class="privacy-consent">
             <input id="jobs-consent" type="checkbox">
-            <span data-lang-inline="ar">أوافق على إرسال نص السيرة إلى خدمة الذكاء الاصطناعي لاستخراج مسميات وكلمات بحث وظيفية. لا تُرسل معلومات لا تريد مشاركتها.</span>
-            <span data-lang-inline="en">I agree to send my résumé text to the AI service to suggest job titles and search terms. Do not include information you do not want to share.</span>
+            <span data-lang-inline="ar">أوافق على إرسال نص السيرة إلى Groq لاستخراج مسميات وكلمات بحث وظيفية. لا تُرسل معلومات لا تريد مشاركتها.</span>
+            <span data-lang-inline="en">I agree to send my résumé text to Groq to suggest job titles and search terms. Do not include information you do not want to share.</span>
           </label>
           <button id="find-jobs-btn" class="btn-ghost" type="button" onclick="findMatchingJobs()">
             <span data-lang-inline="ar">اعثر على وظائف مناسبة لسيرتي</span>
@@ -554,6 +554,10 @@ async function analyzeMatch(){
         return;
       }
       html = `<p class="demo-error">${warning}</p>` + html;
+    }
+    if (parsed.method === 'ai') {
+      const label = lang === 'ar' ? 'تحليل الذكاء الاصطناعي عبر Groq' : 'AI analysis by Groq';
+      html = '<p class="demo-placeholder">' + label + '</p>' + html;
     }
     resultsEl.innerHTML = html;
   } catch(err){
