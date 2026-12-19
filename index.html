@@ -538,27 +538,45 @@ async function analyzeMatch(){
     const missing = Array.isArray(parsed.missing_skills) ? parsed.missing_skills : [];
     const suggestions = Array.isArray(parsed.suggestions) ? parsed.suggestions : [];
 
-    const scoreLabel = lang === 'ar' ? 'تغطية المهارات المعروفة في الوصف' : 'Recognized job skills covered';
-    const scoreBasis = lang === 'ar'
-      ? `${matched.length} من ${matched.length + missing.length} مهارات`
-      : `${matched.length} of ${matched.length + missing.length} skills`;
+    const scoreLabel = lang === 'ar' ? 'التوافق مع المتطلبات القابلة للقياس' : 'Match against measurable requirements';
     const noScore = lang === 'ar'
-      ? 'لم نتعرّف على مهارات كافية في الوصف لحساب نسبة ثابتة. تقدر تطّلع على ملاحظات التحليل أدناه.'
-      : 'No recognized skills were found in the job description to calculate a stable score. See the analysis below.';
+      ? 'لم نجد متطلبات قابلة للقياس بوضوح. راجع ملاحظات التحليل أدناه.'
+      : 'No measurable requirements were identified. Review the analysis notes below.';
+    const criteria = Array.isArray(parsed.criteria) ? parsed.criteria : [];
+    const formatYears = new Intl.NumberFormat(lang === 'ar' ? 'ar-SA' : 'en', { maximumFractionDigits: 1 });
+    const details = criteria.map(criterion => {
+      const { id, earned, required } = criterion;
+      if (id === 'skills') return lang === 'ar' ? `المهارات المطلوبة: ${earned} من ${required}` : `Required skills: ${earned} of ${required}`;
+      if (id === 'experience') {
+        const shown = earned ? formatYears.format(earned) : (lang === 'ar' ? 'غير مذكورة' : 'not stated');
+        const needed = formatYears.format(required);
+        return lang === 'ar' ? `سنوات الخبرة المذكورة: ${shown} · المطلوب: ${needed}` : `Years of experience listed: ${shown} · Required: ${needed}`;
+      }
+      if (id === 'qualification') {
+        const status = lang === 'ar'
+          ? (earned === 1 ? 'يطابق المتطلب' : earned > 0 ? 'المستوى مطابق والتخصص غير مؤكد' : 'المستوى المطلوب غير مذكور')
+          : (earned === 1 ? 'Meets the requirement' : earned > 0 ? 'Level matches, field unconfirmed' : 'Required level not shown');
+        return (lang === 'ar' ? 'المؤهل: ' : 'Qualification: ') + status;
+      }
+      return '';
+    }).filter(Boolean);
     let html = score === null
       ? `<p class="demo-placeholder">${noScore}</p>`
-      : `<div class="result-score"><span style="color:${scoreColor}">${score}%</span><div>${scoreLabel} · ${scoreBasis}</div></div>`;
+      : `<div class="result-score"><span style="color:${scoreColor}">${score}%</span><div>${scoreLabel}</div></div>`;
+    if (details.length) {
+      html += '<div class="result-col"><ul>' + details.map(detail => '<li>' + escapeHtml(detail) + '</li>').join('') + '</ul></div>';
+    }
     html += `<div class="result-col"><h4>${lang==='ar'?'مهارات متطابقة':'Matched skills'}</h4><ul>` + matched.map(s => `<li>✓ ${escapeHtml(s)}</li>`).join('') + `</ul></div>`;
     html += `<div class="result-col"><h4>${lang==='ar'?'مهارات ناقصة':'Missing skills'}</h4><ul>` + missing.map(s => `<li>✕ ${escapeHtml(s)}</li>`).join('') + `</ul></div>`;
     html += `<div class="result-col"><h4>${lang==='ar'?'توصيات':'Suggestions'}</h4><ul>` + suggestions.map(s => `<li>→ ${escapeHtml(s)}</li>`).join('') + `</ul></div>`;
     if (parsed.method === 'keywords') {
       const warning = lang === 'ar'
-        ? 'خدمة الذكاء الاصطناعي غير متاحة حاليًا. هذه مقارنة تقريبية بالكلمات المفتاحية.'
-        : 'AI analysis is currently unavailable. This estimate uses keyword matching.';
+        ? 'خدمة الذكاء الاصطناعي غير متاحة حاليًا. النسبة محسوبة من المتطلبات التي تعرّف عليها الموقع.'
+        : 'AI analysis is currently unavailable. The score uses the requirements the site recognized.';
       if (score === null) {
         const detail = lang === 'ar'
-          ? 'لم نتعرّف على مهارات في الوصف. أضف أسماء المهارات المطلوبة ثم أعد المحاولة.'
-          : 'No skills were recognized in the job description. Add specific skill names and try again.';
+          ? 'أضف متطلبات محددة مثل المهارات أو سنوات الخبرة أو المؤهل المطلوب ثم أعد المحاولة.'
+          : 'Add specific requirements such as skills, years of experience, or qualifications and try again.';
         resultsEl.innerHTML = `<p class="demo-error">${warning} ${detail}</p>`;
         return;
       }
