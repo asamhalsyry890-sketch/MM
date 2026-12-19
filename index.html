@@ -414,12 +414,12 @@
           </select>
           <label class="privacy-consent">
             <input id="jobs-consent" type="checkbox">
-            <span data-lang-inline="ar">أوافق على إرسال نص السيرة إلى Groq لاستخراج مسميات وكلمات بحث وظيفية. لا تُرسل معلومات لا تريد مشاركتها.</span>
-            <span data-lang-inline="en">I agree to send my résumé text to Groq to suggest job titles and search terms. Do not include information you do not want to share.</span>
+            <span data-lang-inline="ar">أوافق على إرسال نص السيرة إلى Groq لتحديد المسمى وإظهار روابط الوظائف تلقائيًا. لا تُرسل معلومات لا تريد مشاركتها.</span>
+            <span data-lang-inline="en">I agree to send my résumé text to Groq to identify the job title and show job links automatically. Do not include information you do not want to share.</span>
           </label>
           <button id="find-jobs-btn" class="btn-ghost" type="button" onclick="findMatchingJobs()">
-            <span data-lang-inline="ar">اعثر على وظائف مناسبة لسيرتي</span>
-            <span data-lang-inline="en">Find jobs that fit my résumé</span>
+            <span data-lang-inline="ar">اعرض روابط الوظائف</span>
+            <span data-lang-inline="en">Show job search links</span>
           </button>
         </div>
       </div>
@@ -447,6 +447,7 @@ function setLang(lang){
   document.documentElement.setAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
   document.getElementById('btn-ar').classList.toggle('active', lang==='ar');
   document.getElementById('btn-en').classList.toggle('active', lang==='en');
+  clearJobLinks();
   const emailInput = document.getElementById('waitlist-email');
   if (emailInput) {
     emailInput.placeholder = lang === 'ar' ? 'بريدك الإلكتروني' : 'you@email.com';
@@ -470,11 +471,17 @@ if (window['pdfjsLib']) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 }
 
+let resumeUploadId = 0;
+
 async function handlePdfUpload(event){
   const file = event.target.files[0];
   const lang = getLang();
   const statusEl = document.getElementById('upload-status');
   if (!file) return;
+  const uploadId = ++resumeUploadId;
+  const target = resumeInput(lang);
+  const originalText = target.value;
+  clearJobLinks();
 
   statusEl.textContent = lang === 'ar' ? 'جاري قراءة الملف...' : 'Reading file...';
 
@@ -485,12 +492,13 @@ async function handlePdfUpload(event){
     for (let i = 1; i <= pdf.numPages; i++) {
       const page = await pdf.getPage(i);
       const content = await page.getTextContent();
-      fullText += content.items.map(item => item.str).join(' ') + '\n';
+      fullText += content.items.map(item => item.str + (item.hasEOL ? '\n' : ' ')).join('') + '\n';
     }
 
-    const target = lang === 'en' ? document.getElementById('cv-input-en') : document.getElementById('cv-input');
+    if (uploadId !== resumeUploadId || target.value !== originalText) return;
     target.value = fullText.trim();
     statusEl.textContent = lang === 'ar' ? `تم استخراج النص من "${file.name}"` : `Extracted text from "${file.name}"`;
+    if (getLang() === lang) maybeFindMatchingJobs();
   } catch (err) {
     console.error(err);
     statusEl.textContent = lang === 'ar' ? 'تعذّرت قراءة هذا الملف، جرّب لصق النص يدوياً.' : "Couldn't read this file — try pasting the text instead.";
@@ -597,8 +605,7 @@ async function analyzeMatch(){
   }
 }
 
-function searchUrlForBoard(board, title, keywords, location){
-  const searchTerms = [title, keywords].filter(Boolean).join(' ').trim();
+function searchUrlForBoard(board, searchTerms, location){
   if (board === 'linkedin') {
     return 'https://www.linkedin.com/jobs/search/?keywords=' + encodeURIComponent(searchTerms) + '&location=' + encodeURIComponent(location);
   }
@@ -633,59 +640,137 @@ function searchUrlForBoard(board, title, keywords, location){
   });
   return 'https://www.gulftalent.com/jobs/search?' + params.toString();
 }
-async function findMatchingJobs(){
+const jobsResults = document.getElementById('jobs-results');
+const jobsButton = document.getElementById('find-jobs-btn');
+const jobsConsent = document.getElementById('jobs-consent');
+const jobsLocation = document.getElementById('job-location');
+let jobsRequest = null;
+let detectedJob = null;
+let jobsInputTimer = null;
+
+function resumeInput(lang = getLang()) {
+  return document.getElementById(lang === 'en' ? 'cv-input-en' : 'cv-input');
+}
+
+function clearJobLinks() {
+  clearTimeout(jobsInputTimer);
+  jobsRequest?.abort();
+  jobsRequest = null;
+  detectedJob = null;
+  jobsButton.disabled = false;
+  jobsResults.hidden = true;
+  jobsResults.replaceChildren();
+}
+
+function jobStatus(message, className) {
+  const status = document.createElement('p');
+  status.className = className;
+  status.textContent = message;
+  jobsResults.hidden = false;
+  jobsResults.replaceChildren(status);
+}
+
+function showJobLinks(role, lang) {
+  const boards = [
+    { id: 'linkedin', label: 'LinkedIn' },
+    { id: 'bayt', label: lang === 'ar' ? 'بيت.كوم' : 'Bayt' },
+    { id: 'gulftalent', label: 'GulfTalent' },
+  ];
+  const heading = document.createElement('h3');
+  heading.className = 'jobs-heading';
+  heading.textContent = lang === 'ar' ? 'روابط البحث عن وظيفتك' : 'Search for jobs by title';
+
+  const title = document.createElement('h4');
+  title.textContent = role.title;
+  const note = document.createElement('p');
+  note.textContent = role.source === 'inferred'
+    ? (lang === 'ar' ? 'مسمى مقترح بناءً على الخبرة المذكورة في السيرة.' : 'Title inferred from the experience shown on the résumé.')
+    : (lang === 'ar' ? 'المسمى الوظيفي المذكور في السيرة.' : 'Job title stated on the résumé.');
+
+  const links = document.createElement('div');
+  links.className = 'job-search-links';
+  for (const board of boards) {
+    const link = document.createElement('a');
+    link.href = searchUrlForBoard(board.id, role.search_title || role.title, jobsLocation.value);
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = board.label + ' ↗';
+    links.append(link);
+  }
+  const card = document.createElement('article');
+  card.className = 'job-role-card';
+  card.append(title, note, links);
+  jobsResults.hidden = false;
+  jobsResults.replaceChildren(heading, card);
+}
+
+function maybeFindMatchingJobs() {
+  if (resumeInput().value.trim()) findMatchingJobs();
+}
+
+async function findMatchingJobs() {
   const lang = getLang();
-  const cv = (lang === 'en' ? document.getElementById('cv-input-en') : document.getElementById('cv-input')).value.trim();
-  const resultsEl = document.getElementById('jobs-results');
-  const btn = document.getElementById('find-jobs-btn');
-  const consent = document.getElementById('jobs-consent').checked;
-  const location = document.getElementById('job-location').value;
-
-  resultsEl.hidden = false;
+  const cv = resumeInput(lang).value.trim();
   if (!cv) {
-    resultsEl.innerHTML = `<p class="demo-error">${lang === 'ar' ? 'أضف نص سيرتك أو ارفع ملف PDF أولاً.' : 'Add your résumé text or upload a PDF first.'}</p>`;
+    jobStatus(lang === 'ar' ? 'أضف سيرة ذاتية أولًا.' : 'Add a résumé first.', 'jobs-note');
     return;
   }
-  if (!consent) {
-    resultsEl.innerHTML = `<p class="demo-error">${lang === 'ar' ? 'وافق على معالجة نص السيرة قبل البحث عن الوظائف.' : 'Please agree to résumé processing before searching for jobs.'}</p>`;
+  if (!jobsConsent.checked) {
+    jobStatus(lang === 'ar' ? 'وافق على معالجة السيرة لإظهار روابط الوظائف.' : 'Allow résumé processing to show job links.', 'jobs-note');
     return;
   }
+  if (detectedJob && detectedJob.cv === cv && detectedJob.lang === lang) {
+    showJobLinks(detectedJob.role, lang);
+    return;
+  }
+  if (jobsRequest) return;
 
-  resultsEl.innerHTML = `<p class="demo-loading">${lang === 'ar' ? 'نستخرج المسميات والمهارات المناسبة...' : 'Finding suitable job titles and skills...'}</p>`;
-  btn.disabled = true;
+  const request = new AbortController();
+  jobsRequest = request;
+  jobsButton.disabled = true;
+  jobStatus(lang === 'ar' ? 'نقرأ المسمى الوظيفي من السيرة...' : 'Reading the job title from the résumé...', 'demo-loading');
   try {
     const response = await fetch('/.netlify/functions/suggest-jobs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cvText: cv, location, language: lang })
+      body: JSON.stringify({ cvText: cv, language: lang }),
+      signal: request.signal,
     });
+    if (response.status === 413) {
+      if (jobsRequest === request) jobStatus(lang === 'ar' ? 'اختصر نص السيرة إلى ٢٠ ألف حرف.' : 'Shorten the résumé to 20,000 characters.', 'demo-error');
+      return;
+    }
+    if (!response.ok) throw new Error('Job title request failed');
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Job search suggestions failed');
-
-    const roles = Array.isArray(data.roles) ? data.roles.slice(0, 4) : [];
-    if (!roles.length) throw new Error('No roles returned');
-    const boards = [
-      { id: 'linkedin', label: lang === 'ar' ? 'LinkedIn' : 'LinkedIn' },
-      { id: 'bayt', label: lang === 'ar' ? 'بيت.كوم' : 'Bayt' },
-      { id: 'gulftalent', label: 'GulfTalent' }
-    ];
-    let html = `<h3 class="jobs-heading">${lang === 'ar' ? 'مسميات وظيفية مقترحة لك' : 'Suggested job titles for you'}</h3>`;
-    html += `<p class="jobs-note">${lang === 'ar' ? 'هذه روابط بحث مباشرة تعرض الوظائف الحالية في مواقع التوظيف. راجع كل إعلان وقدّم بنفسك.' : 'These links open current search results on job sites. Review each listing and apply yourself.'}</p>`;
-    html += roles.map((role) => {
-      const title = String(role.title || '').slice(0, 120);
-      const keywords = String(role.keywords || '').slice(0, 180);
-      const reason = String(role.reason || '').slice(0, 240);
-      const links = boards.map(board => `<a href="${searchUrlForBoard(board.id, title, keywords, location)}" target="_blank" rel="noopener noreferrer">${board.label} ↗</a>`).join('');
-      return `<article class="job-role-card"><h4>${escapeHtml(title)}</h4><p>${escapeHtml(reason)}</p><div class="job-search-links">${links}</div></article>`;
-    }).join('');
-    resultsEl.innerHTML = html;
-  } catch (err) {
-    console.error(err);
-    resultsEl.innerHTML = `<p class="demo-error">${lang === 'ar' ? 'تعذر العثور على اقتراحات الآن. حاول مرة أخرى بعد قليل.' : 'Could not find suggestions right now. Please try again shortly.'}</p>`;
+    if (jobsRequest !== request) return;
+    const role = data.roles?.[0];
+    if (!role?.title) {
+      jobStatus(lang === 'ar' ? 'ما قدرنا نحدد المسمى. اكتب المسمى المطلوب في بداية السيرة وحاول مرة ثانية.' : 'Add the target job title near the top of your résumé and try again.', 'jobs-note');
+      return;
+    }
+    detectedJob = { cv, lang, role };
+    showJobLinks(role, lang);
+  } catch (error) {
+    if (jobsRequest === request) jobStatus(lang === 'ar' ? 'تعذر قراءة المسمى الآن. حاول مرة أخرى.' : 'Could not read the job title. Try again.', 'demo-error');
   } finally {
-    btn.disabled = false;
+    if (jobsRequest === request) {
+      jobsRequest = null;
+      jobsButton.disabled = false;
+    }
   }
 }
+
+for (const id of ['cv-input', 'cv-input-en']) {
+  document.getElementById(id).addEventListener('input', () => {
+    clearJobLinks();
+    jobsInputTimer = setTimeout(maybeFindMatchingJobs, 650);
+  });
+}
+jobsConsent.addEventListener('change', () => {
+  clearJobLinks();
+  if (jobsConsent.checked) maybeFindMatchingJobs();
+});
+jobsLocation.addEventListener('change', maybeFindMatchingJobs);
 
 async function handleWaitlistSubmit(e){
   e.preventDefault();
