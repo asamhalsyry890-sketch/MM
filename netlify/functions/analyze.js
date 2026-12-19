@@ -63,16 +63,35 @@ function clauses(text) {
   return text.split(/\r?\n|[;؛،,]|\.(?!\d)/u).map(clause => clause.trim()).filter(Boolean);
 }
 
+const englishDurationWords = 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ');
+const englishOnes = 'one|two|three|four|five|six|seven|eight|nine';
+const spelledYear = new RegExp('\\b(' + englishDurationWords.join('|') + ')\\b', 'gi');
+const compoundYear = new RegExp('\\b(twenty|thirty|forty|fifty)[ -](' + englishOnes + ')\\b', 'gi');
+const arabicDurationWords = {
+  ثلاث: 3, ثلاثة: 3, أربع: 4, أربعة: 4, خمس: 5, خمسة: 5,
+  ست: 6, ستة: 6, سبع: 7, سبعة: 7, ثمان: 8, ثمانية: 8,
+  تسع: 9, تسعة: 9, عشر: 10, عشرة: 10,
+};
+const spelledArabicYear = new RegExp('(?<!\\p{L})(' + Object.keys(arabicDurationWords).join('|') + ')(?=\\s+(?:سنوات|أعوام|اعوام|أشهر|اشهر|شهور))', 'gu');
+const decades = { twenty: 20, thirty: 30, forty: 40, fifty: 50 };
+
+function normalizeDurationNumbers(text) {
+  return text.replace(/[٠-٩۰-۹]/g, digit => String('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹'.indexOf(digit) % 10))
+    .replace(compoundYear, (_, tens, ones) => String(decades[tens.toLowerCase()] + englishDurationWords.indexOf(ones.toLowerCase()) + 1))
+    .replace(spelledYear, (_, word) => String(englishDurationWords.indexOf(word.toLowerCase()) + 1))
+    .replace(spelledArabicYear, (_, word) => String(arabicDurationWords[word]));
+}
+
 function durations(text) {
   const values = [];
   for (const source of clauses(text)) {
     if (!/\bexperience\b|خبر[ةه]/iu.test(source)) continue;
-    const clause = source.replace(/[٠-٩۰-۹]/g, digit => String('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹'.indexOf(digit) % 10));
+    const clause = normalizeDurationNumbers(source);
     for (const match of clause.matchAll(/(?:^|[^\d.])(\d{1,2}(?:\.\d+)?)(?:\s*(?:[-–]|to|إلى)\s*\d{1,2}(?:\.\d+)?)?\s*\+?\s*(years?|yrs?|سنة|سنه|سنوات|عام|أعوام|اعوام|months?|أشهر|اشهر|شهور|شهر)/giu)) {
       values.push(Number(match[1]) / (/months?|أشهر|اشهر|شهور|شهر/iu.test(match[2]) ? 12 : 1));
     }
-    if (/\b(?:one year|a year)\b|سنة واحدة|سنه واحدة|عام واحد/iu.test(clause)) values.push(1);
-    if (/\btwo years\b|سنتان|سنتين|عامان|عامين/iu.test(clause)) values.push(2);
+    if (/\ba year\b|سنة واحدة|سنه واحدة|عام واحد/iu.test(clause)) values.push(1);
+    if (/سنتان|سنتين|عامان|عامين/iu.test(clause)) values.push(2);
   }
   return values;
 }
