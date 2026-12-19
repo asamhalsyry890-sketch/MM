@@ -550,7 +550,9 @@ async function analyzeMatch(){
       if (id === 'experience') {
         const shown = earned ? formatYears.format(earned) : (lang === 'ar' ? 'غير مذكورة' : 'not stated');
         const needed = formatYears.format(required);
-        return lang === 'ar' ? `سنوات الخبرة المذكورة: ${shown} · المطلوب: ${needed}` : `Years of experience listed: ${shown} · Required: ${needed}`;
+        const unlinked = criterion.stated > earned;
+        const note = unlinked ? (lang === 'ar' ? ' · بعض الخبرة المذكورة غير مرتبطة بالمهارات المطلوبة بوضوح' : ' · Some experience is not clearly linked to the required skills') : '';
+        return (lang === 'ar' ? `سنوات الخبرة المرتبطة بالمتطلبات: ${shown} · المطلوب: ${needed}` : `Years linked to the requirements: ${shown} · Required: ${needed}`) + note;
       }
       if (id === 'qualification') {
         const status = lang === 'ar'
